@@ -66,7 +66,7 @@ async function codexArgs(bin, cwd, signal, tools) {
   return args;
 }
 
-export function startBackend({name, prompt, cwd, tools, system, onDelta, onStatus, errorCode}) {
+export function startBackend({name, model, prompt, cwd, tools, system, onDelta, onStatus, errorCode}) {
   const controller = new AbortController();
   const {signal} = controller;
   let child;
@@ -77,7 +77,6 @@ export function startBackend({name, prompt, cwd, tools, system, onDelta, onStatu
       throw Object.assign(new Error('请检查课件配置和 pdftotext：' + e.message), {code:'materials'});
     });
     const args = name === 'omp' ? ['--print','--mode','json','--no-session','--no-tools'] : await codexArgs(bin, cwd, signal, tools);
-    const model = process.env['VIBE_LEARNING_' + name.toUpperCase() + '_MODEL'];
     if (model) args.push('--model', model);
     if (name === 'codex') args.push('-');
     signal.throwIfAborted();

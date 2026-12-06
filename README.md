@@ -20,6 +20,8 @@
 
 ## 启动和选择后端
 
+首页提问框上方、学习页顶栏均显示当前回答工具和模型。点开可选 Codex、OMP 或 Claude Code，从列表选择模型并保存。下一次提问立即生效，设置保存在当前服务；「使用默认模型」跟随该工具的配置。
+
 在包含本文件的仓库目录运行。需要 Node.js 18 以上和一个可单独运行的 CLI。Codex 使用支持 `exec --json`、`mcp list --json` 和功能开关的版本。OMP 指 [Oh My Pi](https://github.com/can1357/oh-my-pi)。先在各自的 CLI 配置模型与登录。
 
 ```sh
@@ -32,7 +34,7 @@ node serve.mjs
 - **Windows 11**：PowerShell 可直接运行上述命令。使用原生 CLI 可执行文件；路径未加入 PATH 时可设置 `VIBE_LEARNING_CODEX_BIN`、`VIBE_LEARNING_OMP_BIN` 或 `VIBE_LEARNING_CLAUDE_BIN` 为绝对路径。也可以把 OMP 的官方二进制放入仓库 `local/bin/omp.exe`。
 - **Ubuntu / niri Wayland**：在克隆好的仓库里执行 `bash install.sh`，会为当前用户安装应用菜单入口。菜单引用当前仓库，移动仓库后重新运行。桌面用 `xdg-open` 或 `gio open` 打开浏览器。在 SSH 中可用 `VIBE_LEARNING_NO_OPEN=1 node serve.mjs` 后台启动，再用 SSH 本地转发访问同一端口。调试用 `node serve.mjs run`。
 - **macOS**：同样可以从仓库运行。原有 Claude 应用图标安装流程见 `setup.mjs`。
-- **模型与数据**：默认使用 Claude。持久选择保存在学习数据根目录的 `settings.json`。启动服务时的 `VIBE_LEARNING_BACKEND` 优先；`VIBE_LEARNING_CODEX_MODEL` 和 `VIBE_LEARNING_OMP_MODEL` 可选。使用 `VIBE_LEARNING_HOME`、`VIBE_LEARNING_PORT` 自定义数据目录和端口。
+- **模型与数据**：默认使用 Claude。持久选择保存在学习数据根目录的 `settings.json`。未在网页保存前，启动服务时的 `VIBE_LEARNING_BACKEND` 优先。网页保存的后端和模型优先于启动环境；`VIBE_LEARNING_CODEX_MODEL` 和 `VIBE_LEARNING_OMP_MODEL` 可选。使用 `VIBE_LEARNING_HOME`、`VIBE_LEARNING_PORT` 自定义数据目录和端口。
 
 ## Codex 和 OMP 参考课件
 

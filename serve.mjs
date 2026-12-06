@@ -13,6 +13,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { catalog, modelChoice, validModel } from './model-options.mjs';
 import { backends, executable, startBackend } from './backends.mjs';
 import readline from 'node:readline';
 import { spawn, execFile } from 'node:child_process';
@@ -31,7 +32,7 @@ const APP = 'vibe-learning';
 // 旧版本的服务也认，好把它换掉
 const OLD_APPS = ['visual-learning'];
 // 服务自己的代码改过，打开时就重启服务
-const CODE = String(Math.max(...['serve.mjs', 'render.mjs', 'backends.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
+const CODE = String(Math.max(...['serve.mjs', 'render.mjs', 'backends.mjs', 'model-options.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
 
 const COLS = ['qa'];
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -153,6 +154,23 @@ async function handle(req, res) {
     return html(res, homePage(id));
   }
   if (parts[0] === 'api') {
+    if (url.pathname === '/api/model-settings') {
+      if (req.method === 'GET') return json(res, 200, preferences());
+      if (req.method === 'POST') {
+        const body = await readBody(req, res);
+        if (body === undefined) return;
+        if (!backends.includes(body?.backend) || !validModel(body.model)) return json(res, 400, {error:'invalid_choice'});
+        const current = settings();
+        writeJson(path.join(ROOT, 'settings.json'), {...current, backend:body.backend, useSavedBackend:true,
+          models:{...current.models, [body.backend]:body.model}});
+        return json(res, 200, preferences());
+      }
+    }
+    if (url.pathname === '/api/model-options' && req.method === 'GET') {
+      const name = url.searchParams.get('backend');
+      if (!backends.includes(name)) return json(res, 400, {error:'backend'});
+      return json(res, 200, await catalog(name));
+    }
     if (req.method === 'GET' && parts[1] === 'home') return json(res, 200, homeData());
     if (req.method === 'POST' && parts[1] === 'new') return newTopic(req, res);
     if (req.method === 'DELETE' && parts[1] === 'project') return deleteTopic(res, url.searchParams.get('slug'));
@@ -520,11 +538,19 @@ function runAgent(opts) {
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });
   return run;
 }
-function backend() { return process.env.VIBE_LEARNING_BACKEND || settings().backend || 'claude'; }
+function backend(config = settings()) {
+  return (config.useSavedBackend && config.backend) || process.env.VIBE_LEARNING_BACKEND || config.backend || 'claude';
+}
+function preferences() {
+  const config = settings();
+  return {backend:backend(config), models:Object.fromEntries(backends.map(name => [name, modelChoice(name,config)]))};
+}
 function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
-  const name = backend();
+  const config = settings();
+  const name = backend(config);
+  const model = modelChoice(name,config) || (name === 'claude' ? CLAUDE_MODEL : '');
   if (!backends.includes(name)) return {done:Promise.resolve({error:'backend', message:'未知后端 ' + name}), kill() {}};
-  if (name !== 'claude') return startBackend({name, prompt, cwd, tools, system:SYSTEM, onDelta, onStatus, errorCode});
+  if (name !== 'claude') return startBackend({name, model, prompt, cwd, tools, system:SYSTEM, onDelta, onStatus, errorCode});
   const env = { ...process.env };
   for (const k of SESSION_ENV) delete env[k];
   const t = CLAUDE_TOOLS[tools];
@@ -533,7 +559,7 @@ function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {
   const child = spawn(executable('claude'), [
     '-p', '--safe-mode', '--tools', t ? t[0] : '', ...access,
     '--strict-mcp-config', '--no-session-persistence',
-    '--model', CLAUDE_MODEL, '--effort', CLAUDE_EFFORT, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
+    '--model', model, '--effort', CLAUDE_EFFORT, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
     '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
   ], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   let text = '';
@@ -560,13 +586,13 @@ function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {
       }
     } else if (o.type === 'result') {
       if (o.is_error || o.subtype !== 'success') finish({ error: errorCode(o.result ?? o.subtype), message: String(o.result ?? o.subtype ?? '').slice(0, 400), text });
-      else finish({ text: typeof o.result === 'string' && o.result ? o.result : text, model: CLAUDE_MODEL });
+      else finish({ text: typeof o.result === 'string' && o.result ? o.result : text, model });
     }
   });
   child.on('close', () => {
     if (over) return;
     if (stderr.trim()) console.error(new Date().toISOString(), 'claude -p：', stderr.trim().slice(-800));
-    finish(text ? { text, model: CLAUDE_MODEL } : { error: errorCode(stderr), message: stderr.trim().slice(-400), text });
+    finish(text ? { text, model } : { error: errorCode(stderr), message: stderr.trim().slice(-400), text });
   });
   return { done, kill: () => { if (!over) { finish({ error: 'cancelled', text }); child.kill('SIGTERM'); } } };
 }
@@ -633,5 +659,5 @@ function json(res, code, v) {
 
 function html(res, body) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-  res.end(body);
+  res.end(body.replace('<!--model-picker-->', () => fs.readFileSync(path.join(HERE, 'model-picker.html'), 'utf8')));
 }

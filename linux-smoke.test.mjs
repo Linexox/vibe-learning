@@ -32,6 +32,7 @@ test('Ubuntu: install, Wayland opener, live backend switch, course material and 
       if(args.includes('list')) { console.log('[]'); return; }
       let input='';
       process.stdin.setEncoding('utf8').on('data',s=>input+=s).on('end',()=>{
+        if (input.includes('TEST_ASK') && args[args.indexOf('--model')+1] !== 'test-selected') process.exit(7);
         const out=input.includes('TEST_ASK') ? (input.includes('LECTURE_123')?'grounded':'missing')
           : JSON.stringify({title:'准备好了',brief:'底稿'});
         if(args.includes('exec')) console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:out}}));
@@ -51,7 +52,10 @@ test('Ubuntu: install, Wayland opener, live backend switch, course material and 
     await fs.writeFile(path.join(dir,'材料.txt'),'LECTURE_123');
     await fs.writeFile(path.join(dir,'materials.json'),JSON.stringify(['材料.txt']));
     for(const name of ['codex','omp']) {
-      await cli('backend',name);
+      const choice = await post('/api/model-settings',{backend:name,model:'test-selected'});
+      assert.equal(choice.status,200);
+      assert.equal((await choice.json()).models[name],'test-selected');
+      assert.equal((await post('/api/model-settings',{backend:name,model:'--invalid'})).status,400);
       assert.equal((await(await fetch(base+'/__vl')).json()).backend,name);
       const r=await post('/'+slug+'/api/ask',{turns:[{content:'TEST_ASK'}]});
       const events=(await r.text()).trim().split('\n').map(s=>JSON.parse(s));

@@ -1,0 +1,107 @@
+<style>
+.vl-model-trigger { font: inherit; font-size: 13px; font-weight: 550; border: 1px solid var(--rule); border-radius: 7px; background: var(--sheet); color: var(--ink); padding: 6px 10px; cursor: pointer; max-width: min(100%, 27rem); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.home > .vl-model-trigger { display: block; margin: 0 auto 14px; }
+.top .vl-model-trigger { max-width: min(34vw, 22rem); }
+.vl-model-trigger:hover { border-color: var(--accent); }
+#vl-model-dialog { box-sizing: border-box; border: 1px solid var(--rule); border-radius: 14px; width: min(390px, calc(100% - 32px)); padding: 22px; margin: auto; color: var(--ink); background: var(--sheet); font-family: inherit; box-shadow: 0 12px 44px #0003; }
+#vl-model-dialog::backdrop { background: #1118; }
+#vl-model-dialog h2 { font-size: 19px; margin: 0 0 16px; }
+#vl-model-dialog label { display: block; font-size: 14px; margin: 12px 0 4px; }
+#vl-model-dialog select,#vl-model-dialog input { width: 100%; box-sizing: border-box; padding: 9px; font: inherit; border-radius: 6px; border: 1px solid var(--rule); color: var(--ink); background: var(--sheet); }
+#vl-model-note { color: var(--ink-2); font-size: 13px; min-height: 1.4em; }
+.vl-model-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.vl-model-actions button { font: inherit; padding: 7px 13px; cursor: pointer; border: 1px solid var(--rule); border-radius: 7px; color: var(--ink); background: var(--sheet); }
+#vl-model-save { background: var(--accent); color: var(--accent-ink, white); }
+#vl-model-save:disabled { opacity: .55; cursor: default; }
+</style>
+<button type="button" class="vl-model-trigger" id="vl-model-trigger" aria-haspopup="dialog">模型设置 ▾</button>
+<dialog id="vl-model-dialog" aria-labelledby="vl-model-heading">
+  <form id="vl-model-form">
+    <h2 id="vl-model-heading">模型设置</h2>
+    <label for="vl-backend">回答工具</label>
+    <select id="vl-backend"><option value="codex">Codex</option><option value="omp">OMP · Oh My Pi</option><option value="claude">Claude Code</option></select>
+    <label for="vl-model">模型</label>
+    <select id="vl-model"></select>
+    <div id="vl-custom-row" hidden><label for="vl-custom">模型 ID</label><input id="vl-custom" maxlength="180" autocomplete="off" spellcheck="false"></div>
+    <p id="vl-model-note" role="status"></p>
+    <div class="vl-model-actions"><button type="button" id="vl-dismiss">取消</button><button type="submit" id="vl-model-save">保存</button></div>
+  </form>
+</dialog>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const trigger = $('vl-model-trigger'), dialog = $('vl-model-dialog'), tool = $('vl-backend');
+  const model = $('vl-model'), custom = $('vl-custom'), save = $('vl-model-save'), note = $('vl-model-note');
+  const names = {codex:'Codex', omp:'OMP', claude:'Claude Code'};
+  let saved, serial = 0, loading = false, saving = false, available = true;
+  async function request(url, options) {
+    const r = await fetch(url, options);
+    if (!r.ok) throw Error(String(r.status));
+    return r.json();
+  }
+  function title(info) {
+    const name = saved.backend;
+    const id = saved.models[name] || info?.defaultModel || '默认模型';
+    trigger.textContent = (names[name] || name) + ' · ' + id + ' ▾';
+    trigger.title = '模型设置：' + trigger.textContent.slice(0,-2);
+    trigger.setAttribute('aria-label',trigger.title);
+  }
+  async function refresh() {
+    const version = ++serial;
+    try {
+      const state = await request('/api/model-settings');
+      if (version !== serial) return;
+      saved = state; title();
+      const info = await request('/api/model-options?backend='+encodeURIComponent(state.backend));
+      if (version === serial) title(info);
+    } catch { if (!saved) trigger.textContent = '模型设置 ▾'; }
+  }
+  function controls() {
+    const manual = model.value === '*';
+    $('vl-custom-row').hidden = !manual;
+    save.disabled = saving || loading || !available || (manual && !/^[a-z0-9][a-z0-9_.:/@+-]{0,179}$/i.test(custom.value.trim()));
+  }
+  async function choices() {
+    const version = ++serial, name = tool.value;
+    loading = true; model.disabled = true; model.replaceChildren(); controls();
+    note.textContent = '正在读取模型…';
+    try {
+      const info = await request('/api/model-options?backend='+encodeURIComponent(name));
+      if (version !== serial) return;
+      available = info.available;
+      const selected = saved.models[name] || '';
+      model.add(new Option('使用默认模型'+(info.defaultModel ? ' · '+info.defaultModel : ''),''));
+      for (const id of new Set([...info.options,selected].filter(Boolean))) model.add(new Option(id,id));
+      model.add(new Option('输入其他模型 ID…','*')); model.value = selected;
+      custom.value = ''; model.disabled = !available;
+      note.textContent = available ? '保存后，从这台服务的下一次提问生效。' : '这台服务未找到 '+names[name]+' 的可执行文件。';
+    } catch { if (version === serial) {available = false; note.textContent = '模型列表读取失败，请重新打开设置。';} }
+    finally { if (version === serial) {loading = false; controls();} }
+  }
+  trigger.onclick = async () => {
+    ++serial; dialog.showModal(); loading = true; controls(); tool.disabled = true; model.disabled = true;
+    note.textContent = '正在读取设置…';
+    try {
+      saved = await request('/api/model-settings');
+      if (!dialog.open) return;
+      tool.value = saved.backend; tool.disabled = false; await choices();
+    } catch { note.textContent = '无法连接学习服务，请稍后重试。'; }
+  };
+  tool.onchange = choices; model.onchange = () => { controls(); if (model.value === '*') custom.focus(); };
+  custom.oninput = controls;
+  $('vl-dismiss').onclick = () => dialog.close();
+  dialog.onclose = () => { refresh(); };
+  $('vl-model-form').onsubmit = async e => {
+    e.preventDefault(); if (save.disabled) return;
+    const value = model.value === '*' ? custom.value.trim() : model.value;
+    saving = true; tool.disabled = true; controls();
+    try {
+      saved = await request('/api/model-settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({backend:tool.value,model:value})});
+      title(); dialog.close();
+    } catch { note.textContent = '保存失败，请检查模型 ID 或重试。'; }
+    finally { saving = false; tool.disabled = false; controls(); }
+  };
+  window.addEventListener('focus', () => { if (!dialog.open) refresh(); });
+  refresh();
+})();
+</script>
