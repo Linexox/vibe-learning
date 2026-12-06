@@ -13,6 +13,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { backends, executable, startBackend } from './backends.mjs';
 import readline from 'node:readline';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +31,7 @@ const APP = 'vibe-learning';
 // 旧版本的服务也认，好把它换掉
 const OLD_APPS = ['visual-learning'];
 // 服务自己的代码改过，打开时就重启服务
-const CODE = String(Math.max(...['serve.mjs', 'render.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
+const CODE = String(Math.max(...['serve.mjs', 'render.mjs', 'backends.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
 
 const COLS = ['qa'];
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -42,6 +43,14 @@ const DEFAULT_LEARNER = '没有特别说明。当他从零学起：讲真概念�
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cmd = process.argv[2] ?? '';
 if (cmd === 'run') serve();
+else if (cmd === 'backend') {
+  const name = process.argv[3];
+  if (name) {
+    if (!backends.includes(name)) throw new Error('请选择 claude、codex 或 omp');
+    writeJson(path.join(ROOT, 'settings.json'), { ...settings(), backend: name });
+  }
+  console.log('当前后端：' + backend());
+}
 else if (cmd === 'stop') await stop();
 else await open(cmd);
 
@@ -73,7 +82,7 @@ async function open(slug) {
   if (!st) {
     fs.mkdirSync(ROOT, { recursive: true });
     const log = fs.openSync(LOG_FILE, 'a');
-    spawn(process.execPath, [SELF, 'run'], { detached: true, stdio: ['ignore', log, log] }).unref();
+    spawn(process.execPath, [SELF, 'run'], { detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
     for (let i = 0; i < 50 && !st; i++) {
       await sleep(100);
       st = await status();
@@ -84,7 +93,13 @@ async function open(slug) {
     }
   }
   const url = BASE + '/' + (slug ? slug + '/' : '');
-  execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
+  if (!process.env.VIBE_LEARNING_NO_OPEN) {
+    if (process.platform === 'win32') execFile('rundll32.exe', ['url.dll,FileProtocolHandler', url], {windowsHide:true}, () => {});
+    else if (process.platform === 'darwin') execFile('open', [url], () => {});
+    else if (process.env.WAYLAND_DISPLAY || process.env.DISPLAY) {
+      execFile('xdg-open', [url], err => { if (err) execFile('gio', ['open', url], () => {}); });
+    }
+  }
   console.log(`Vibe Learning：${url}`);
 }
 
@@ -123,7 +138,7 @@ async function handle(req, res) {
     if (req.method !== 'DELETE' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) return json(res, 415, { error: 'type' });
   }
   const url = new URL(req.url, BASE);
-  if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
+  if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE, backend: backend() });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
   const parts = url.pathname.split('/').filter(Boolean);
@@ -505,13 +520,17 @@ function runAgent(opts) {
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });
   return run;
 }
+function backend() { return process.env.VIBE_LEARNING_BACKEND || settings().backend || 'claude'; }
 function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
+  const name = backend();
+  if (!backends.includes(name)) return {done:Promise.resolve({error:'backend', message:'未知后端 ' + name}), kill() {}};
+  if (name !== 'claude') return startBackend({name, prompt, cwd, tools, system:SYSTEM, onDelta, onStatus, errorCode});
   const env = { ...process.env };
   for (const k of SESSION_ENV) delete env[k];
   const t = CLAUDE_TOOLS[tools];
   const wide = t && settings().readAnywhere === true;
   const access = !t ? [] : ['--allowedTools', wide ? READ_ANYWHERE + ',' + t[1] : t[1], ...sourceDirs(cwd).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'];
-  const child = spawn('claude', [
+  const child = spawn(executable('claude'), [
     '-p', '--safe-mode', '--tools', t ? t[0] : '', ...access,
     '--strict-mcp-config', '--no-session-persistence',
     '--model', CLAUDE_MODEL, '--effort', CLAUDE_EFFORT, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),

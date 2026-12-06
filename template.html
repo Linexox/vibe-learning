@@ -609,12 +609,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   const KINDS = { draw: '图', steps: '一步步的图', tree: '组成', web: '关系', flow: '流程', compare: '对比', cause: '因果', analogy: '类比', layers: '分层', instance: '实物', timeline: '历史', scale: '尺度', formula: '公式' };
   const REL = { contains: '包含', partOf: '属于', isa: '是一种', kind: '它的一种', needs: '依赖', usedBy: '被依赖', causes: '导致', because: '起因', contrast: '对比', extends: '延伸', example: '例子' };
   const ERR = {
-    no_cli: '这台电脑上找不到 claude 命令。装好 Claude Code 后，重新打开学习页。',
-    service_down: '连不上本机服务，它可能关了。点一下 Vibe Learning 图标，或者在 Claude Code 里打 /vibe-learning，再回来问。',
-    rate_limited: 'Claude 现在太忙，或者你的用量到上限了。过一会儿再试。',
-    session_expired: 'Claude Code 没有登录。在终端运行 claude 登录一次，再回来问。',
+    no_cli: '找不到当前学习后端的命令。请检查安装和可执行文件路径。',
+    materials: '课件读取失败。请检查项目里的 materials.json、文件格式和 PDF 文字提取工具。',
+    backend: '无法识别当前后端，请选择 claude、codex 或 omp。',
+    service_down: '连不上本机服务，它可能关了。请打开 Vibe Learning 或从项目目录运行 node serve.mjs。',
+    rate_limited: '模型服务现在太忙，或者你的用量到上限了。过一会儿再试。',
+    session_expired: '模型认证失败，请在终端检查所选后端的登录或 API 配置。',
     prompt_too_large: '这次带的材料太长了。换个更具体的问题试试。',
-    network: '连不上 Claude。先看看终端里的 Claude Code 能不能用；上网要开代理的话，打开代理再问一次。',
+    network: '连不上模型服务。请检查所选后端的网络连接；上网要开代理的话，打开代理再问一次。',
     upstream_error: '连接中断了。再问一次试试。',
   };
 
@@ -1076,7 +1078,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   // ---------- 问 ----------
   function ready() {
     if (S.sample === undefined) { toast('正在连接本机服务，稍等一下。'); return false; }
-    if (!S.sample) { toast('现在用不了网页里的 Claude。在终端里对 Claude Code 说「打开学习页」，从它打开的页面来问。'); return false; }
+    if (!S.sample) { toast('请从正在运行的 Vibe Learning 服务打开学习页。'); return false; }
     if (S.pending) { toast('上一个问题还在回答，等它答完。'); return false; }
     return true;
   }
@@ -1721,7 +1723,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     $('ask-input').disabled = off;
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
     $('ask-status').textContent = S.sample === undefined ? '正在连接本机服务…'
-      : off ? '没连上本机服务，只能看，不能问。在终端里对 Claude Code 说「打开学习页」。'
+      : off ? '没连上本机服务，只能看，不能问。请在项目目录运行 node serve.mjs。'
       : busy ? '回答中 · ' + statusText()
       : '';
     $('ask-status').hidden = !$('ask-status').textContent;
@@ -1826,7 +1828,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   }
   function showBar(info, rect) {
     SB = info;
-    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 Claude</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
+    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问导师</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
     bar.hidden = false;
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;

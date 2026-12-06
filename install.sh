@@ -26,6 +26,14 @@ main() {
   step() { printf '\n▶ %s\n' "$*"; }
   fail() { printf '\n✗ 没装好：%s\n' "$*" >&2; exit 1; }
 
+  if [ "$(uname -s)" = "Linux" ]; then
+    src="${VIBE_LEARNING_SOURCE:-$(cd "$(dirname "${BASH_SOURCE[0]:-install.sh}")" && pwd)}"
+    [ -f "$src/linux-setup.mjs" ] || fail "请先克隆适配版仓库，然后在仓库里运行 bash install.sh。"
+    command -v node >/dev/null || fail "请安装 Node.js 18 或以上版本。"
+    node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' || fail "需要 Node.js 18 或以上版本。"
+    node "$src/setup.mjs"
+    return
+  fi
   [ "$(uname -s)" = "Darwin" ] || fail "Vibe Learning 目前只支持 Mac。"
 
   # ---------- 1. Claude Code ----------

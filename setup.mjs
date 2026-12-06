@@ -21,8 +21,12 @@ const DESKTOP = process.env.VIBE_LEARNING_DESKTOP || path.join(os.homedir(), 'De
 const APP = path.join(APP_DIR, NAME + '.app');
 const notes = [];
 
+if (process.platform === 'linux') {
+  await import('./linux-setup.mjs');
+  process.exit(process.exitCode || 0);
+}
 if (process.platform !== 'darwin') {
-  console.error('Vibe Learning 目前只支持 Mac。');
+  console.error('Windows 请从本目录运行 node serve.mjs。');
   process.exit(1);
 }
 
